@@ -1,0 +1,604 @@
+# sudoku_tkinter_commente.py
+# Copie commentée du fichier sudoku_tkinter.py.
+# Les commentaires expliquent chaque section importante.
+# Charge le module permettant de mélanger les positions.
+from builtins import property
+import random
+import math
+import wave
+import struct
+from pathlib import Path
+# Charge Tkinter sous le nom tk.
+import tkinter as tk
+# Charge les fenetres de message.
+from tkinter import messagebox
+
+# Charge les sons systeme sur Windows.
+try:
+    import winsound
+except ImportError:
+    winsound = None
+
+SOUND_FOLDER = Path(__file__).with_name("sons")
+
+# Contient une solution valide de base, transformée pour chaque partie.
+SOLUTION = (
+    "534678912",
+    "672195348",
+    "198342567",
+    "859761423",
+    "426853791",
+    "713924856",
+    "961537284",
+    "287419635",
+    "345286179",
+)
+# Liste les trois niveaux.
+DIFFICULTIES = ("Facile", "Moyen", "Difficile")
+# Definit les cases a cacher.
+EMPTY_CELLS = {"Facile": 30, "Moyen": 40, "Difficile": 51}
+# Definit le nombre de vies par difficulte.
+MAX_LIVES = {"Facile": 10, "Moyen": 5, "Difficile": 3}
+# Definit le nombre d'indices par difficulte.
+MAX_HINTS = {"Facile": 9, "Moyen": 6, "Difficile": 3}
+# Couleurs douces pour donner au jeu une apparence plus ludique.
+BACKGROUND_COLOR = "#0091FF"
+BUTTON_COLOR = "#FFFFFF"
+
+
+def shuffled_solution() -> tuple[str, ...]:
+    """Retourne une nouvelle disposition valide à partir de la solution de base."""
+    digits = list("123456789")
+    random.shuffle(digits)
+    digit_map = dict(zip("123456789", digits))
+
+    bands = list(range(3))
+    stacks = list(range(3))
+    random.shuffle(bands)
+    random.shuffle(stacks)
+    rows = [band * 3 + row for band in bands for row in random.sample(range(3), 3)]
+    columns = [stack * 3 + col for stack in stacks for col in random.sample(range(3), 3)]
+
+    solution = tuple(
+        "".join(digit_map[SOLUTION[row][col]] for col in columns)
+        for row in rows
+    )
+    if random.choice((False, True)):
+        solution = tuple("".join(solution[row][col] for row in range(9)) for col in range(9))
+    return solution
+
+
+# Classe principale de l'application.
+class SudokuApp:
+    """Gère les écrans et les interactions du jeu."""
+
+    # Initialise l'application et ses donnees.
+    def __init__(self, root: tk.Tk) -> None:
+        # Retient la fenetre principale.
+        self.root = root
+        # Active les effets sonores au demarrage.
+        self.sound_enabled = True
+        # Prepare les fichiers audio utilises par le jeu.
+        self.prepare_sounds()
+        # Definit le titre de la fenetre.
+        self.root.title("Sudoku")
+        self.root.configure(bg=BACKGROUND_COLOR)
+        # Empêche le redimensionnement.
+        self.root.resizable(False, False)
+        # Selectionne le niveau Facile.
+        self.difficulty_index = 0
+        self.solution_history_path = Path(__file__).with_name("solutions_utilisees.txt")
+        # Contient l'ecran actuellement affiche.
+        self.screen: tk.Frame | None = None
+        # Affiche l'ecran d'accueil.
+        self.show_home()
+
+    # Permet d'utiliser difficulty comme une propriete.
+    @property
+    # Retourne le niveau choisi.
+    def difficulty(self) -> str:
+        return DIFFICULTIES[self.difficulty_index]
+
+    # Prepare le remplacement de l'ecran.
+    def clear_screen(self) -> None:
+        # Verifie qu'un ancien ecran existe.
+        if self.screen is not None:
+            # Supprime l'ancien ecran.
+            self.screen.destroy()
+        # Cree un nouveau cadre.
+        self.screen = tk.Frame(self.root, padx=20, pady=20, bg=BACKGROUND_COLOR)
+        # Place le cadre dans la fenetre.
+        self.screen.pack()
+
+    # Construit l'ecran d'accueil.
+    def show_home(self) -> None:
+        """Affiche le titre, le choix de difficulté et le bouton Jouer."""
+        # Supprime l'ecran precedent.
+        self.clear_screen()
+        tk.Label(self.screen, text="SUDOKU", font=("Arial", 30, "bold"), fg="#1f3a5f", bg=BACKGROUND_COLOR).pack(pady=(18, 22))
+        tk.Label(self.screen, text="Choisis ton niveau, puis lance une partie.", font=("Arial", 11), bg=BACKGROUND_COLOR).pack(pady=(0, 18))
+        tk.Button(
+            self.screen,
+            text=f"Difficulté : {self.difficulty}",
+            font=("Arial", 12),
+            width=25,
+            bg=BUTTON_COLOR,
+            command=self.next_difficulty,
+        ).pack(pady=8)
+        tk.Button(
+            self.screen,
+            text="Jouer",
+            font=("Arial", 14, "bold"),
+            width=18,
+            bg="#d9ead3",
+            command=self.show_rules,
+        ).pack(pady=12)
+
+    def show_end(self, result: str) -> None:
+        """Affiche l'écran de fin et permet de choisir la prochaine difficulté."""
+        self.clear_screen()
+        tk.Label(
+            self.screen,
+            text="Fin de la partie",
+            font=("Arial", 24, "bold"),
+            fg="#1f3a5f",
+            bg=BACKGROUND_COLOR,
+        ).pack(pady=(18, 12))
+        tk.Label(
+            self.screen,
+            text=result,
+            font=("Arial", 12),
+            bg=BACKGROUND_COLOR,
+            wraplength=400,
+        ).pack(pady=(0, 18))
+        tk.Label(
+            self.screen,
+            text="Choisis la difficulté de ta prochaine partie :",
+            font=("Arial", 11, "bold"),
+            bg=BACKGROUND_COLOR,
+        ).pack(pady=(0, 8))
+        difficulty_frame = tk.Frame(self.screen, bg=BACKGROUND_COLOR)
+        difficulty_frame.pack(pady=4)
+        self.end_difficulty_buttons: dict[str, tk.Button] = {}
+        for difficulty in DIFFICULTIES:
+            button = tk.Button(
+                difficulty_frame,
+                text=difficulty,
+                font=("Arial", 11),
+                width=10,
+                bg=BUTTON_COLOR,
+                command=lambda selected=difficulty: self.select_end_difficulty(selected),
+            )
+            button.pack(side="left", padx=4)
+            self.end_difficulty_buttons[difficulty] = button
+        self.update_end_difficulty_buttons()
+        tk.Button(
+            self.screen,
+            text="Rejouer",
+            font=("Arial", 14, "bold"),
+            width=18,
+            bg="#d9ead3",
+            command=self.show_rules,
+        ).pack(pady=12)
+        tk.Button(
+            self.screen,
+            text="Menu",
+            bg=BUTTON_COLOR,
+            command=self.show_home,
+        ).pack(pady=(2, 0))
+
+    def select_end_difficulty(self, difficulty: str) -> None:
+        self.difficulty_index = DIFFICULTIES.index(difficulty)
+        self.update_end_difficulty_buttons()
+
+    def update_end_difficulty_buttons(self) -> None:
+        for difficulty, button in self.end_difficulty_buttons.items():
+            button.configure(
+                bg="#d9ead3" if difficulty == self.difficulty else BUTTON_COLOR,
+                relief="sunken" if difficulty == self.difficulty else "raised",
+            )
+
+    # Passe au niveau suivant.
+    def next_difficulty(self) -> None:
+        self.difficulty_index = (self.difficulty_index + 1) % len(DIFFICULTIES)
+        # Affiche l'ecran d'accueil.
+        self.show_home()
+
+    # Construit l'ecran des regles.
+    def show_rules(self) -> None:
+        """Affiche les consignes et exige une validation avant la partie."""
+        # Supprime l'ecran precedent.
+        self.clear_screen()
+        tk.Label(self.screen, text="Règles du Sudoku", font=("Arial", 22, "bold"), fg="#1f3a5f", bg=BACKGROUND_COLOR).pack(pady=(4, 12))
+        # Résumé adapté de https://sudoku.com/fr/comment-jouer/regles-de-sudoku-pour-les-debutants-complets/
+        # Contient le texte des regles.
+        rules = (
+            "• La grille comporte 9 lignes et 9 colonnes, réparties en blocs de 3 × 3.\n\n"
+            "• Remplis les cases vides avec les chiffres de 1 à 9.\n\n"
+            "• Chaque chiffre doit apparaître une seule fois dans chaque ligne, "
+            "chaque colonne et chaque bloc de 3 × 3.\n\n"
+            "• Les chiffres déjà inscrits sont des indices fixes. Utilise "
+            "l'élimination et le raisonnement ; évite de deviner.\n\n"
+            f"• Tu commences avec {MAX_LIVES[self.difficulty]} vies. Une mauvaise réponse retire une vie ; "
+            "la partie s'arrête à zéro.\n\n"
+            f"• Tu peux utiliser jusqu'à {MAX_HINTS[self.difficulty]} indices par grille. Chaque indice "
+            "remplit automatiquement une case vide avec le bon chiffre."
+        )
+        tk.Label(self.screen, text=rules, font=("Arial", 11), justify="left", wraplength=470, anchor="w", bg=BACKGROUND_COLOR).pack(pady=8)
+
+        # Cree une variable False pour la case.
+        self.rules_accepted = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            self.screen,
+            text="J'ai lu et compris les règles.",
+            variable=self.rules_accepted,
+            command=self.update_accept_button,
+            font=("Arial", 11, "bold"),
+            bg=BACKGROUND_COLOR,
+        ).pack(pady=(10, 5))
+        self.accept_button = tk.Button(
+            self.screen,
+            text="Continuer vers le Sudoku",
+            font=("Arial", 12, "bold"),
+            state="disabled",
+            bg="#d9ead3",
+            activebackground="#c6e7c2",
+            command=self.start_game,
+        )
+        self.accept_button.pack(pady=8)
+        tk.Button(self.screen, text="Retour", bg=BUTTON_COLOR, command=self.show_home).pack(pady=(2, 0))
+
+    # Active ou desactive le bouton Continuer.
+    def update_accept_button(self) -> None:
+        self.accept_button.configure(state="normal" if self.rules_accepted.get() else "disabled")
+
+    # Cree une grille selon la difficulte.
+    def make_board(self) -> tuple[tuple[str, ...], set[tuple[int, int]]]:
+        """Crée une grille aléatoire du niveau sélectionné."""
+        # Copie la solution de cette partie dans des listes modifiables.
+        puzzle = [list(row) for row in self.solution]
+        # Liste les 81 positions possibles.
+        positions = [(r, c) for r in range(9) for c in range(9)]
+        # Melange les positions.
+        random.shuffle(positions)
+        for row, col in positions[:EMPTY_CELLS[self.difficulty]]:
+            # Transforme cette position en case vide.
+            puzzle[row][col] = "0"
+        fixed = {(r, c) for r in range(9) for c in range(9) if puzzle[r][c] != "0"}
+        return tuple("".join(row) for row in puzzle), fixed
+
+    # Cree et enregistre une solution jamais utilisee dans ce dossier.
+    def create_new_solution(self) -> tuple[str, ...]:
+        try:
+            with self.solution_history_path.open("r", encoding="ascii") as history:
+                used_solutions = set()
+                for line_number, line in enumerate(history, start=1):
+                    digits = line.strip()
+                    if len(digits) != 81 or any(digit not in "123456789" for digit in digits):
+                        raise ValueError(f"Historique invalide à la ligne {line_number}.")
+                    used_solutions.add(tuple(digits[index:index + 9] for index in range(0, 81, 9)))
+        except FileNotFoundError:
+            used_solutions = set()
+
+        for _ in range(1000):
+            solution = shuffled_solution()
+            if solution not in used_solutions:
+                with self.solution_history_path.open("a", encoding="ascii") as history:
+                    history.write("".join(solution) + "\n")
+                return solution
+        raise RuntimeError("Impossible de trouver une nouvelle solution après 1000 essais.")
+
+    # Initialise une nouvelle partie.
+    def start_game(self) -> None:
+        # Verifie que les regles sont acceptees.
+        if not self.rules_accepted.get():
+            return
+        try:
+            self.solution = self.create_new_solution()
+        except (OSError, RuntimeError, ValueError) as error:
+            messagebox.showerror("Erreur", f"Impossible de créer une nouvelle solution : {error}")
+            return
+        # Charge la grille et ses cases fixes.
+        self.board, self.fixed_cells = self.make_board()
+        # Initialise les vies.
+        self.lives = MAX_LIVES[self.difficulty]
+        # Initialise les indices.
+        self.hints_remaining = MAX_HINTS[self.difficulty]
+        # Aucun chiffre n'est selectionne au depart.
+        self.selected_number: int | None = None
+        self.player_cells: set[tuple[int, int]] = set()
+        self.hinted_cells: set[tuple[int, int]] = set()
+        self.tile_buttons: dict[tuple[int, int], tk.Button] = {}
+        self.number_buttons: dict[int, tk.Button] = {}
+        self.show_game()
+
+    # Construit le texte d'affichage des vies.
+    def lives_text(self) -> str:
+        max_lives = MAX_LIVES[self.difficulty]
+        return "Vies : " + "♥ " * self.lives + "♡ " * (max_lives - self.lives)
+
+    # Cree un fichier WAV avec une tonalite douce.
+    def create_tone(
+        self,
+        path: Path,
+        notes: tuple[tuple[float, float], ...],
+        volume: float = 0.25,
+    ) -> None:
+        sample_rate = 44100
+        pause = 0.025
+        frames = bytearray()
+
+        for frequency, duration in notes:
+            count = int(sample_rate * duration)
+            for index in range(count):
+                time = index / sample_rate
+                fade = min(1.0, time / 0.015, (duration - time) / 0.05)
+                envelope = max(0.0, fade)
+                value = math.sin(2 * math.pi * frequency * time) * volume * envelope
+                frames.extend(struct.pack("<h", int(value * 32767)))
+            frames.extend(b"\0\0" * int(sample_rate * pause))
+
+        with wave.open(str(path), "wb") as sound_file:
+            sound_file.setnchannels(1)
+            sound_file.setsampwidth(2)
+            sound_file.setframerate(sample_rate)
+            sound_file.writeframes(frames)
+
+    # Cree des sons simples lorsque aucun fichier WAV personnalise n'est present.
+    def prepare_sounds(self) -> None:
+        if winsound is None:
+            return
+        SOUND_FOLDER.mkdir(parents=True, exist_ok=True)
+
+        default_sounds = {
+            "bonne_reponse.wav": ((523.25, 0.12), (659.25, 0.12)),
+            "mauvaise_reponse.wav": ((220.0, 0.18), (174.61, 0.20)),
+            "indice.wav": ((392.0, 0.10), (523.25, 0.12)),
+            "victoire.wav": ((523.25, 0.13), (659.25, 0.13), (783.99, 0.13), (1046.50, 0.30)),
+            "partie_terminee.wav": ((261.63, 0.18), (196.0, 0.25), (146.83, 0.30)),
+            "activation.wav": ((659.25, 0.08),),
+        }
+        for filename, notes in default_sounds.items():
+            path = SOUND_FOLDER / filename
+            if not path.is_file():
+                self.create_tone(path, notes)
+
+    # Joue un son WAV personnalise ou genere automatiquement.
+    def play_sound(self, filename: str) -> None:
+        if not self.sound_enabled or winsound is None:
+            return
+        path = SOUND_FOLDER / filename
+        if path.is_file():
+            winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC)
+
+    # Joue un effet sonore court.
+    def play_tone(self, frequency: int, duration: int) -> None:
+        # Cette methode est conservée pour compatibilité avec les anciens appels.
+        pass
+
+    # Coupe ou réactive les effets sonores.
+    def toggle_sound(self) -> None:
+        self.sound_enabled = not self.sound_enabled
+        self.sound_button.configure(text=f"Son : {'On' if self.sound_enabled else 'Off'}")
+        if self.sound_enabled:
+            self.play_sound("activation.wav")
+
+    # Joue une petite melodie de victoire.
+    def play_victory_sound(self) -> None:
+        self.play_sound("victoire.wav")
+
+    # Construit l'ecran de jeu.
+    def show_game(self) -> None:
+        # Supprime l'ecran precedent.
+        self.clear_screen()
+        # Cree l'en-tete de la partie.
+        header = tk.Frame(self.screen, bg=BACKGROUND_COLOR)
+        # Place et etire l'en-tete horizontalement.
+        header.pack(fill="x", pady=(0, 8))
+        tk.Label(header, text=f"Sudoku — {self.difficulty}", font=("Arial", 16, "bold"), bg=BACKGROUND_COLOR).pack(side="left")
+        self.lives_label = tk.Label(header, text=self.lives_text(), font=("Arial", 14, "bold"), fg="#c62828", bg=BACKGROUND_COLOR)
+        self.lives_label.pack(side="right")
+        self.message_label = tk.Label(self.screen, text="Sélectionne un chiffre, puis une case vide.", font=("Arial", 10), bg=BACKGROUND_COLOR)
+        self.message_label.pack(pady=(0, 6))
+
+        # Cree le conteneur des chiffres.
+        digit_frame = tk.Frame(self.screen, bg=BACKGROUND_COLOR)
+        digit_frame.pack(pady=4)
+        # Parcourt les chiffres de 1 a 9.
+        for number in range(1, 10):
+            button = tk.Button(
+                digit_frame,
+                text=str(number),
+                width=3,
+                font=("Arial", 12, "bold"),
+                bg=BUTTON_COLOR,
+                command=lambda n=number: self.select_number(n),
+            )
+            button.grid(row=0, column=number - 1, padx=2)
+            self.number_buttons[number] = button
+
+        # Cree le cadre de la grille.
+        grid = tk.Frame(self.screen, bg="#263238")
+        # Place la grille dans l'ecran.
+        grid.pack(padx=5, pady=8)
+        # Ajoute un petit espace entre les blocs de 3 × 3.
+        for index in (3, 7):
+            grid.columnconfigure(index, minsize=5)
+            grid.rowconfigure(index, minsize=5)
+        # Donne la même taille à toutes les cases.
+        for index in (0, 1, 2, 4, 5, 6, 8, 9, 10):
+            grid.columnconfigure(index, weight=1, uniform="cases")
+            grid.rowconfigure(index, weight=1, uniform="cases")
+        # Parcourt les neuf lignes.
+        for row in range(9):
+            # Parcourt les neuf colonnes.
+            for col in range(9):
+                # Lit la valeur a cette position.
+                value = self.board[row][col]
+                # Verifie si la case est fixe.
+                fixed = (row, col) in self.fixed_cells
+                tile = tk.Button(
+                    grid,
+                    text=value if fixed else "",
+                    width=3,
+                    height=1,
+                    font=("Arial", 14, "bold"),
+                    bg="#e8edf2" if fixed else "white",
+                    disabledforeground="#243447",
+                    state="disabled" if fixed else "normal",
+                    command=lambda r=row, c=col: self.select_tile(r, c),
+                )
+                # Place la case dans la grille.
+                tile.grid(
+                    row=row + row // 3,
+                    column=col + col // 3,
+                    sticky="nsew",
+                    padx=1,
+                    pady=1,
+                )
+                # Mémorise le bouton de cette case.
+                self.tile_buttons[(row, col)] = tile
+
+        controls = tk.Frame(self.screen, bg=BACKGROUND_COLOR)
+        controls.pack(pady=(3, 0))
+        self.hint_button = tk.Button(controls, text=f"Indice ({self.hints_remaining})", bg="#FFF0B3", command=self.use_hint)
+        self.hint_button.pack(side="left", padx=5)
+        tk.Button(controls, text="Menu", bg=BUTTON_COLOR, command=self.show_home).pack(side="left", padx=5)
+        self.sound_button = tk.Button(
+            controls,
+            text=f"Son : {'On' if self.sound_enabled else 'Off'}",
+            bg=BUTTON_COLOR,
+            command=self.toggle_sound,
+        )
+        self.sound_button.pack(side="left", padx=5)
+        self.update_hint_button()
+
+    # Selectionne un chiffre.
+    def select_number(self, number: int) -> None:
+        # Retient le chiffre choisi.
+        self.selected_number = number
+        for value, button in self.number_buttons.items():
+            button.configure(bg="#cbd5e1" if value == number else "#f0f0f0")
+        self.message_label.configure(text=f"Chiffre sélectionné : {number}", fg="#333333")
+
+    # Traite le clic sur une case.
+    def select_tile(self, row: int, col: int) -> None:
+        # Verifie qu'un chiffre est selectionne.
+        if self.selected_number is None:
+            self.message_label.configure(text="Choisis d'abord un chiffre.", fg="#b42318")
+            return
+        if (row, col) in self.player_cells or (row, col) in self.hinted_cells:
+            return
+
+        # Recupere le bouton de la case.
+        tile = self.tile_buttons[(row, col)]
+        # Compare la reponse avec la solution.
+        if str(self.selected_number) == self.solution[row][col]:
+            tile.configure(text=str(self.selected_number), fg="#16803c", disabledforeground="#16803c", state="disabled")
+            # Mémorise une bonne réponse.
+            self.player_cells.add((row, col))
+            self.message_label.configure(text="Bonne réponse !", fg="#16803c")
+            self.update_hint_button(show_blocked_message=True)
+            self.play_sound("bonne_reponse.wav")
+            self.check_victory()
+        else:
+            self.lose_life()
+
+    # Gère l'utilisation d'un indice.
+    def use_hint(self) -> None:
+        """Révèle une case vide correcte si les indices ne suffisent pas à finir."""
+        # Verifie qu'il reste des indices.
+        if self.hints_remaining <= 0:
+            self.message_label.configure(text="Tu as utilisé tous les indices de cette grille.", fg="#b42318")
+            return
+
+        remaining = self.remaining_cells()
+        if not remaining:
+            self.check_victory()
+            return
+        if len(remaining) <= self.hints_remaining:
+            self.update_hint_button()
+            self.message_label.configure(
+                text="Les indices sont bloqués : complète les cases restantes toi-même.",
+                fg="#b42318",
+            )
+            return
+
+        # Choisit au hasard une case disponible.
+        row, col = random.choice(remaining)
+        # Mémorise la case révélée.
+        self.hinted_cells.add((row, col))
+        self.tile_buttons[(row, col)].configure(
+            text=self.solution[row][col], fg="#1769aa", disabledforeground="#1769aa", state="disabled"
+        )
+        # Consomme un indice.
+        self.hints_remaining -= 1
+        self.update_hint_button()
+        self.message_label.configure(text=f"Indice utilisé : case ({row + 1}, {col + 1}) remplie correctement.", fg="#1769aa")
+        self.play_sound("indice.wav")
+        self.check_victory()
+
+    def remaining_cells(self) -> list[tuple[int, int]]:
+        return [
+            (row, col)
+            for row in range(9)
+            for col in range(9)
+            if (row, col) not in self.fixed_cells
+            and (row, col) not in self.player_cells
+            and (row, col) not in self.hinted_cells
+        ]
+
+    def update_hint_button(self, show_blocked_message: bool = False) -> None:
+        remaining_count = len(self.remaining_cells())
+        can_use_hint = self.hints_remaining > 0 and remaining_count > self.hints_remaining
+        self.hint_button.configure(
+            text=f"Indice ({self.hints_remaining})",
+            state="normal" if can_use_hint else "disabled",
+        )
+        if (
+            show_blocked_message
+            and self.hints_remaining > 0
+            and remaining_count > 0
+            and remaining_count <= self.hints_remaining
+        ):
+            self.message_label.configure(
+                text="Les indices sont bloqués : complète les cases restantes toi-même.",
+                fg="#b42318",
+            )
+
+    # Gère une mauvaise réponse.
+    def lose_life(self) -> None:
+        # Retire une vie.
+        self.lives -= 1
+        # Actualise l'affichage des vies.
+        self.lives_label.configure(text=self.lives_text())
+        # Verifie si le joueur n'a plus de vie.
+        if self.lives == 0:
+            self.play_sound("partie_terminee.wav")
+            self.show_end("Tu n'as plus de vies. Choisis une difficulté et rejoue !")
+        else:
+            self.message_label.configure(text="Mauvaise réponse : tu perds une vie.", fg="#b42318")
+            self.play_sound("mauvaise_reponse.wav")
+
+    # Verifie la completion de la grille.
+    def check_victory(self) -> None:
+        total_empty = sum(cell == "0" for line in self.board for cell in line)
+        if len(self.player_cells) + len(self.hinted_cells) == total_empty:
+            self.play_victory_sound()
+            self.show_end("Bravo, tu as complété la grille ! Choisis une difficulté pour rejouer.")
+
+
+# Declare la fonction de lancement.
+def main() -> None:
+    # Cree la fenetre principale.
+    root = tk.Tk()
+    # Cree l'application.
+    SudokuApp(root)
+    # Attend les interactions de l'utilisateur.
+    root.mainloop()
+
+
+# Execute uniquement lors du lancement direct.
+if __name__ == "__main__":
+    # Demarre l'application.
+    main()
