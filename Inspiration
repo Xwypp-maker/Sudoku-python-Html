@@ -1,0 +1,124 @@
+Cette vidéo est un tutoriel montrant comment coder un jeu de Sudoku avec une interface graphique en Python en utilisant la bibliothèque standard **Tkinter**.
+
+Voici une analyse détaillée du contenu de la vidéo :
+
+### 1. Description du problème de Sudoku
+Le jeu consiste en une grille de **9x9** cellules. Certaines cases contiennent des chiffres initiaux (fixes), et le joueur doit remplir les cases vides par des chiffres de 1 à 9. Les règles classiques s'appliquent : chaque chiffre ne doit apparaître qu'une seule fois par ligne, par colonne et par sous-grille de 3x3.
+Dans cette implémentation :
+*   Les chiffres de départ sont grisés et désactivés.
+*   Le joueur choisit un chiffre dans une barre de sélection (1-9) puis clique sur une case vide.
+*   Si le chiffre est correct (selon la solution pré-définie), il s'affiche en **vert**.
+*   S'il est incorrect, un compteur d'erreurs en haut de la fenêtre s'incrémente.
+
+### 2. Code Python et Algorithmes
+Le code repose sur une approche événementielle typique des interfaces graphiques (GUI).
+
+#### Structure des données
+*   **`boards`** : Une liste contenant des grilles de départ. Chaque grille est représentée par une liste de 9 chaînes de caractères (9 caractères par chaîne). Les tirets `-` représentent les cases vides.
+*   **`solutions`** : Une liste contenant les grilles complètes correspondant aux puzzles de `boards`.
+*   **`selected`** : Une variable globale qui stocke le chiffre actuellement sélectionné par l'utilisateur.
+*   **`errors`** : Un entier pour suivre le nombre de mauvaises tentatives.
+
+#### Bibliothèques et composants GUI
+*   **`tkinter`** : Utilisé pour créer la fenêtre (`Tk`), les étiquettes (`Label`), les cadres (`Frame`) et les boutons (`Button`).
+*   **Disposition (Layout)** :
+    *   `pack()` est utilisé pour empiler verticalement le compteur d'erreurs, la barre de sélection des chiffres et la grille de jeu.
+    *   `grid()` est utilisé à l'intérieur des cadres pour disposer les boutons des chiffres (1 ligne) et les cases du Sudoku (9x9).
+
+#### Fonctions principales
+*   **`select_number(n)`** : Appelée lors du clic sur un bouton de la barre de sélection. Elle met à jour la variable globale `selected` et change la couleur d'arrière-plan du bouton sélectionné (gris clair pour la sélection, blanc pour les autres).
+*   **`select_tile(r, c)`** : La logique centrale du jeu.
+    1.  Vérifie si un chiffre est sélectionné.
+    2.  Vérifie si la case n'est pas déjà remplie.
+    3.  Compare le chiffre sélectionné avec la valeur à la position `(r, c)` dans la liste `solution`.
+    4.  Si vrai : Affiche le chiffre en vert sur le bouton.
+    5.  Si faux : Incrémente `errors` et met à jour l'étiquette d'affichage des erreurs.
+
+### 3. Entrées et Sorties visibles
+*   **Entrées (Inputs)** :
+    *   Clics de souris sur les boutons de chiffres (1 à 9) pour sélectionner le "pinceau".
+    *   Clics de souris sur les boutons de la grille pour tenter de placer le chiffre.
+*   **Sorties (Outputs)** :
+    *   Interface graphique dynamique.
+    *   Feedback visuel immédiat (changement de couleur des boutons).
+    *   Mise à jour textuelle du compteur d'erreurs.
+    *   Affichage des chiffres trouvés dans la grille.
+
+### 4. Transcription du code (Extraits établis)
+Le code suivant est celui écrit progressivement durant la démonstration :
+
+```python
+import tkinter
+
+# Données (simplifiées pour la transcription)
+boards = [["-74916-5-", ...]] 
+solutions = [["387491625", ...]]
+
+board = boards[0]
+solution = solutions[0]
+
+window = tkinter.Tk()
+window.title("Sudoku")
+
+errors = 0
+error_label = tkinter.Label(window, text="Errors: 0", fg="red")
+error_label.pack()
+
+selected = None
+
+def select_number(n):
+    global selected
+    selected = n
+    for number, button in numbers.items():
+        button.config(bg="lightgray" if number == n else "white")
+
+# Création de la barre de sélection des chiffres
+digits = tkinter.Frame(window)
+digits.pack()
+numbers = {}
+for i in range(1, 10):
+    button = tkinter.Button(digits, text=str(i), width=5, bg="white",
+                            command=lambda n=i: select_number(n))
+    button.grid(row=0, column=i-1)
+    numbers[i] = button
+
+def select_tile(r, c):
+    global errors
+    tile = tiles[(r, c)]
+    if selected is None or tile["text"] != "":
+        return
+    
+    if str(selected) == solution[r][c]:
+        tile.config(text=str(selected), fg="green")
+    else:
+        errors += 1
+        error_label.config(text="Errors: " + str(errors))
+
+# Création de la grille de jeu
+grid = tkinter.Frame(window, bg="black")
+grid.pack(padx=5, pady=5)
+tiles = {}
+for r in range(9):
+    for c in range(9):
+        value = board[r][c]
+        is_default_value = value != "-"
+        
+        # Logique de padding pour les séparateurs de blocs 3x3
+        padx = (2 if c % 3 == 0 else 0, 2 if c % 3 == 2 else 0)
+        pady = (2 if r % 3 == 0 else 0, 2 if r % 3 == 2 else 0)
+        
+        tile = tkinter.Button(grid, text=value if is_default_value else "",
+                              width=3, height=1, font=("Arial", 16),
+                              bg="lightgray" if is_default_value else "white",
+                              state="disabled" if is_default_value else "normal",
+                              command=lambda row=r, col=c: select_tile(row, col))
+        tile.grid(row=r, column=c, padx=padx, pady=pady)
+        tiles[(r, c)] = tile
+
+window.mainloop()
+```
+
+### 5. Éléments incertains ou illisibles
+*   **Contenu complet des listes `boards` et `solutions`** : Bien que le début soit visible, les listes complètes de chaînes de caractères ne sont pas entièrement saisies à l'écran (le narrateur invite à les télécharger via GitHub).
+*   **Détails du "Starter Code"** : Au début (vers 02:30), une partie du code est déjà présente (importation et données), elle n'est pas réécrite en entier.
+*   **Vitesse de défilement** : Certains passages de copier-coller pour la gestion du "padding" (espacement entre les blocs de 3x3) sont rapides, mais la logique reste déductible des commentaires audio.
