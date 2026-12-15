@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0878d1">
+  <title>Sudoku</title>
+  <link rel="stylesheet" href="https://pyscript.net/releases/2026.7.3/core.css">
+  <script type="module" src="https://pyscript.net/releases/2026.7.3/core.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Arial, Helvetica, sans-serif;
+      color: #203047;
+      background: #eaf4fb;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: 24px 14px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(145deg, #d9efff, #f7fbff 60%, #e4f3ff);
+    }
+
+    main {
+      width: min(100%, 620px);
+      padding: clamp(18px, 4vw, 32px);
+      border-radius: 22px;
+      background: #fff;
+      box-shadow: 0 16px 48px #24577a22;
+    }
+
+    h1, h2 { margin: 0; color: #164b78; text-align: center; }
+    h1 { font-size: clamp(2rem, 7vw, 2.7rem); letter-spacing: .12em; }
+    h2 { margin-bottom: 16px; }
+    p { line-height: 1.55; }
+    .subtitle { margin: 10px 0 22px; color: #526579; text-align: center; }
+    .screen[hidden] { display: none; }
+    .center { text-align: center; }
+
+    button {
+      border: 0;
+      border-radius: 9px;
+      padding: 10px 15px;
+      font: inherit;
+      font-weight: 700;
+      color: #203047;
+      background: #edf3f8;
+      cursor: pointer;
+      transition: transform .12s, background-color .12s, box-shadow .12s;
+    }
+
+    button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 3px 9px #163c5c22; }
+    button:focus-visible, input:focus-visible { outline: 3px solid #ffbd4a; outline-offset: 2px; }
+    button:disabled { cursor: not-allowed; opacity: .58; }
+    .primary { display: block; min-width: 190px; margin: 14px auto 0; background: #d9ead3; }
+    .difficulty { min-width: 245px; background: #f0f5f9; }
+    .end-difficulties { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 12px 0 18px; }
+    .end-difficulties button { min-width: 105px; }
+    .end-difficulties button[aria-pressed="true"] { background: #d9ead3; box-shadow: inset 0 0 0 2px #62945a; }
+    .rules { padding-left: 22px; line-height: 1.55; }
+    .rules li { margin: 10px 0; }
+    .accept-row { display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 20px; }
+    .accept-row input { width: 18px; height: 18px; }
+    .secondary { display: block; margin: 12px auto 0; }
+    .game-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .game-header h2 { margin: 0; text-align: left; font-size: 1.2rem; }
+    #lives { margin: 0; color: #b42318; font-weight: 700; white-space: nowrap; }
+    #message { min-height: 1.5em; margin: 5px 0 11px; text-align: center; font-weight: 700; }
+    .number-pad { display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; margin: 0 auto 12px; }
+    .number-pad button { padding: 9px 0; font-size: 1.05rem; }
+    .number-pad button.selected { background: #b8daf4; box-shadow: inset 0 0 0 2px #3984bd; }
+    .board {
+      width: min(100%, 486px);
+      aspect-ratio: 1;
+      display: grid;
+      grid-template-columns: repeat(9, 1fr);
+      grid-template-rows: repeat(9, 1fr);
+      margin: 0 auto;
+      border: 3px solid #263746;
+      background: #263746;
+      gap: 1px;
+    }
+    .cell {
+      min-width: 0;
+      padding: 0;
+      border-radius: 0;
+      background: #fff;
+      font-size: clamp(.85rem, 4vw, 1.35rem);
+    }
+    .cell.fixed { color: #243447; background: #e8edf2; }
+    .cell.player { color: #16803c; }
+    .cell.hinted { color: #1769aa; }
+    .cell.block-right { border-right: 3px solid #263746; }
+    .cell.block-bottom { border-bottom: 3px solid #263746; }
+    .cell:disabled { opacity: 1; }
+    .controls { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .hint { background: #fff0b3; }
+
+    @media (max-width: 420px) {
+      body { padding: 12px 8px; }
+      main { padding: 17px 12px; border-radius: 16px; }
+      .number-pad { gap: 3px; }
+      .number-pad button { padding: 8px 0; }
+      .cell.block-right { border-right-width: 2px; }
+      .cell.block-bottom { border-bottom-width: 2px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section id="home-screen" class="screen">
+      <h1>SUDOKU</h1>
+      <p class="subtitle">Choisis ton niveau, puis lance une partie.</p>
+      <div class="center">
+        <button id="difficulty-button" class="difficulty" type="button">Difficulté : Facile</button>
+      </div>
+      <button id="play-button" class="primary" type="button">Jouer</button>
+    </section>
+
+    <section id="rules-screen" class="screen" hidden>
+      <h2>Règles du Sudoku</h2>
+      <ul class="rules">
+        <li>La grille comporte 9 lignes et 9 colonnes, réparties en blocs de 3 × 3.</li>
+        <li>Remplis les cases vides avec les chiffres de 1 à 9.</li>
+        <li>Chaque chiffre doit apparaître une seule fois dans chaque ligne, colonne et bloc de 3 × 3.</li>
+        <li>Les chiffres déjà inscrits sont fixes. Utilise l'élimination et le raisonnement plutôt que de deviner.</li>
+        <li id="lives-rule">Une mauvaise réponse retire une vie ; la partie s'arrête à zéro.</li>
+        <li id="hints-rule">Chaque indice remplit correctement une case vide.</li>
+      </ul>
+      <label class="accept-row">
+        <input id="rules-accepted" type="checkbox">
+        <span>J'ai lu et compris les règles.</span>
+      </label>
+      <button id="continue-button" class="primary" type="button" disabled>Continuer vers le Sudoku</button>
+      <button class="secondary" data-action="home" type="button">Retour</button>
+    </section>
+
+    <section id="end-screen" class="screen" hidden>
+      <h2>Fin de la partie</h2>
+      <p id="end-message" class="center" role="status" aria-live="polite"></p>
+      <p class="center"><strong>Choisis la difficulté de ta prochaine partie :</strong></p>
+      <div id="end-difficulties" class="end-difficulties">
+        <button id="end-difficulty-0" type="button" aria-pressed="true">Facile</button>
+        <button id="end-difficulty-1" type="button" aria-pressed="false">Moyen</button>
+        <button id="end-difficulty-2" type="button" aria-pressed="false">Difficile</button>
+      </div>
+      <button id="replay-button" class="primary" type="button">Rejouer</button>
+      <button class="secondary" data-action="home" type="button">Menu</button>
+    </section>
+
+    <section id="game-screen" class="screen" hidden>
+      <div class="game-header">
+        <h2 id="game-title">Sudoku — Facile</h2>
+        <p id="lives" aria-live="polite"></p>
+      </div>
+      <p id="message" role="status" aria-live="polite">Sélectionne un chiffre, puis une case vide.</p>
+      <div id="number-pad" class="number-pad" aria-label="Choisir un chiffre"></div>
+      <div id="board" class="board" role="group" aria-label="Grille de Sudoku"></div>
+      <div class="controls">
+        <button id="hint-button" class="hint" type="button">Indice (9)</button>
+        <button data-action="home" type="button">Menu</button>
+        <button id="sound-button" type="button">Son : On</button>
+      </div>
+    </section>
+  </main>
+
+  <audio id="audio-correct" src="sons/bonne_reponse.wav" preload="none"></audio>
+  <audio id="audio-wrong" src="sons/mauvaise_reponse.wav" preload="none"></audio>
+  <audio id="audio-hint" src="sons/indice.wav" preload="none"></audio>
+  <audio id="audio-victory" src="sons/victoire.wav" preload="none"></audio>
+  <audio id="audio-game-over" src="sons/partie_terminee.wav" preload="none"></audio>
+  <audio id="audio-activation" src="sons/activation.wav" preload="none"></audio>
+
+  <script type="py">
+    import random
+    from pyscript import web, when
+
+    BASE_SOLUTION = (
+        "534678912",
+        "672195348",
+        "198342567",
+        "859761423",
+        "426853791",
+        "713924856",
+        "961537284",
+        "287419635",
+        "345286179",
+    )
+    DIFFICULTIES = (
+        ("Facile", 30, 10, 9),
+        ("Moyen", 40, 5, 6),
+        ("Difficile", 51, 3, 3),
+    )
+
+    screens = {
+        "home": web.page["home-screen"],
+        "rules": web.page["rules-screen"],
+        "end": web.page["end-screen"],
+        "game": web.page["game-screen"],
+    }
+    difficulty_button = web.page["difficulty-button"]
+    rules_checkbox = web.page["rules-accepted"]
+    continue_button = web.page["continue-button"]
+    number_pad = web.page["number-pad"]
+    board_element = web.page["board"]
+    lives_element = web.page["lives"]
+    message_element = web.page["message"]
+    hint_button = web.page["hint-button"]
+    sound_button = web.page["sound-button"]
+
+    difficulty_index = 0
+    solution = []
+    board = []
+    fixed_cells = set()
+    player_cells = set()
+    hinted_cells = set()
+    selected_number = None
+    lives = DIFFICULTIES[0][2]
+    hints_remaining = DIFFICULTIES[0][3]
+    sound_enabled = True
+    game_finished = False
+
+
+    def show_screen(name):
+        for screen_name, element in screens.items():
+            element.hidden = screen_name != name
+
+
+    def update_end_difficulty_buttons():
+        for index, button in enumerate((
+            web.page["end-difficulty-0"],
+            web.page["end-difficulty-1"],
+            web.page["end-difficulty-2"],
+        )):
+            button.setAttribute(
+                "aria-pressed",
+                str(index == difficulty_index).lower(),
+            )
+
+
+    def select_end_difficulty(index):
+        global difficulty_index
+        difficulty_index = index
+        update_end_difficulty_buttons()
+
+
+    def shuffled_solution():
+        digits = random.sample("123456789", 9)
+        digit_map = dict(zip("123456789", digits))
+
+        bands = random.sample(range(3), 3)
+        stacks = random.sample(range(3), 3)
+        rows = [
+            band * 3 + row
+            for band in bands
+            for row in random.sample(range(3), 3)
+        ]
+        columns = [
+            stack * 3 + column
+            for stack in stacks
+            for column in random.sample(range(3), 3)
+        ]
+        result = [
+            [digit_map[BASE_SOLUTION[row][column]] for column in columns]
+            for row in rows
+        ]
+        if random.choice((False, True)):
+            result = [list(row) for row in zip(*result)]
+        return result
+
+
+    def create_game():
+        global solution, board, fixed_cells, player_cells, hinted_cells
+        global selected_number, lives, hints_remaining, game_finished
+
+        solution = shuffled_solution()
+        board = [row[:] for row in solution]
+        player_cells = set()
+        hinted_cells = set()
+        selected_number = None
+        lives = DIFFICULTIES[difficulty_index][2]
+        hints_remaining = DIFFICULTIES[difficulty_index][3]
+        game_finished = False
+
+        empty_count = DIFFICULTIES[difficulty_index][1]
+        for index in random.sample(range(81), empty_count):
+            row, column = divmod(index, 9)
+            board[row][column] = ""
+        fixed_cells = {
+            (row, column)
+            for row in range(9)
+            for column in range(9)
+            if board[row][column]
+        }
+
+
+    def play_sound(name):
+        if not sound_enabled:
+            return
+        audio = web.page[f"audio-{name}"]
+        audio.currentTime = 0
+        audio.play()
+
+
+    def set_message(text, color="#203047"):
+        message_element.textContent = text
+        message_element.style["color"] = color
+
+
+    def update_lives():
+        max_lives = DIFFICULTIES[difficulty_index][2]
+        lives_element.textContent = (
+            f"Vies : {'♥ ' * lives}{'♡ ' * (max_lives - lives)}"
+        )
+
+
+    def remaining_cells():
+        return [
+            (row, column)
+            for row in range(9)
+            for column in range(9)
+            if (row, column) not in fixed_cells
+            and (row, column) not in player_cells
+            and (row, column) not in hinted_cells
+        ]
+
+
+    def update_hint_button(show_blocked_message=False):
+        remaining_count = len(remaining_cells())
+        can_use_hint = hints_remaining > 0 and remaining_count > hints_remaining
+        hint_button.textContent = f"Indice ({hints_remaining})"
+        hint_button.disabled = not can_use_hint or game_finished
+        if (
+            show_blocked_message
+            and hints_remaining > 0
+            and remaining_count > 0
+            and remaining_count <= hints_remaining
+        ):
+            set_message(
+                "Les indices sont bloqués : complète les cases restantes toi-même.",
+                "#b42318",
+            )
+
+
+    def render_game():
+        difficulty_name = DIFFICULTIES[difficulty_index][0]
+        web.page["game-title"].textContent = f"Sudoku — {difficulty_name}"
+        number_pad.innerHTML = ""
+
+        for number in range(1, 10):
+            button = web.button(str(number))
+            button.type = "button"
+            button.setAttribute("aria-label", f"Choisir {number}")
+            if number == selected_number:
+                button.classes.add("selected")
+
+            def handle_number_click(event, value=number):
+                select_number(value)
+
+            when("click", button)(handle_number_click)
+            number_pad.append(button)
+
+        board_element.innerHTML = ""
+        for row in range(9):
+            for column in range(9):
+                cell = web.button(board[row][column])
+                cell.type = "button"
+                cell.classes.add("cell")
+                cell.setAttribute(
+                    "aria-label",
+                    f"Ligne {row + 1}, colonne {column + 1}, "
+                    f"{board[row][column] or 'vide'}",
+                )
+                if column in (2, 5):
+                    cell.classes.add("block-right")
+                if row in (2, 5):
+                    cell.classes.add("block-bottom")
+
+                position = (row, column)
+                if position in fixed_cells:
+                    cell.classes.add("fixed")
+                    cell.disabled = True
+                elif position in player_cells:
+                    cell.classes.add("player")
+                    cell.disabled = True
+                elif position in hinted_cells:
+                    cell.classes.add("hinted")
+                    cell.disabled = True
+                else:
+                    def handle_cell_click(event, r=row, c=column):
+                        select_cell(r, c)
+
+                    when("click", cell)(handle_cell_click)
+
+                board_element.append(cell)
+
+        update_lives()
+        update_hint_button()
+
+
+    def select_number(number):
+        global selected_number
+        if game_finished:
+            return
+        selected_number = number
+        render_game()
+        set_message(f"Chiffre sélectionné : {number}")
+
+
+    def select_cell(row, column):
+        global lives
+        if game_finished:
+            return
+        if selected_number is None:
+            set_message("Choisis d'abord un chiffre.", "#b42318")
+            return
+
+        position = (row, column)
+        if position in fixed_cells or position in player_cells or position in hinted_cells:
+            return
+
+        if str(selected_number) == solution[row][column]:
+            board[row][column] = solution[row][column]
+            player_cells.add(position)
+            set_message("Bonne réponse !", "#16803c")
+            play_sound("correct")
+            render_game()
+            update_hint_button(show_blocked_message=True)
+            check_victory()
+        else:
+            lives -= 1
+            update_lives()
+            if lives == 0:
+                finish_game(False)
+            else:
+                set_message("Mauvaise réponse : tu perds une vie.", "#b42318")
+                play_sound("wrong")
+
+
+    def use_hint():
+        global hints_remaining
+        if game_finished:
+            return
+        if hints_remaining <= 0:
+            set_message("Tu as utilisé tous les indices de cette grille.", "#b42318")
+            return
+        remaining = remaining_cells()
+        if not remaining:
+            check_victory()
+            return
+        if len(remaining) <= hints_remaining:
+            update_hint_button()
+            set_message(
+                "Les indices sont bloqués : complète les cases restantes toi-même.",
+                "#b42318",
+            )
+            return
+
+        row, column = random.choice(remaining)
+        board[row][column] = solution[row][column]
+        hinted_cells.add((row, column))
+        hints_remaining -= 1
+        set_message(
+            f"Indice utilisé : case ({row + 1}, {column + 1}) remplie correctement.",
+            "#1769aa",
+        )
+        play_sound("hint")
+        render_game()
+        check_victory()
+
+
+    def finish_game(won):
+        global game_finished
+        if game_finished:
+            return
+        game_finished = True
+        render_game()
+        if won:
+            web.page["end-message"].textContent = (
+                "Bravo, tu as complété la grille !"
+            )
+            play_sound("victory")
+        else:
+            web.page["end-message"].textContent = (
+                "Tu n'as plus de vies. Essaie encore !"
+            )
+            play_sound("game-over")
+        update_end_difficulty_buttons()
+        show_screen("end")
+
+
+    def check_victory():
+        empty_count = DIFFICULTIES[difficulty_index][1]
+        if len(player_cells) + len(hinted_cells) == empty_count:
+            finish_game(True)
+
+
+    @when("click", "#difficulty-button")
+    def next_difficulty(event):
+        global difficulty_index
+        difficulty_index = (difficulty_index + 1) % len(DIFFICULTIES)
+        difficulty_button.textContent = (
+            f"Difficulté : {DIFFICULTIES[difficulty_index][0]}"
+        )
+
+
+    @when("click", "#end-difficulty-0")
+    def choose_easy_difficulty(event):
+        select_end_difficulty(0)
+
+
+    @when("click", "#end-difficulty-1")
+    def choose_medium_difficulty(event):
+        select_end_difficulty(1)
+
+
+    @when("click", "#end-difficulty-2")
+    def choose_hard_difficulty(event):
+        select_end_difficulty(2)
+
+
+    @when("click", "#play-button")
+    def open_rules(event):
+        difficulty_name, _, max_lives, max_hints = DIFFICULTIES[difficulty_index]
+        web.page["lives-rule"].textContent = (
+            f"Tu commences avec {max_lives} vies. Une mauvaise réponse retire "
+            "une vie ; la partie s'arrête à zéro."
+        )
+        web.page["hints-rule"].textContent = (
+            f"Tu as jusqu'à {max_hints} indices pour le niveau {difficulty_name}. "
+            "Chaque indice remplit correctement une case vide."
+        )
+        rules_checkbox.checked = False
+        continue_button.disabled = True
+        show_screen("rules")
+
+
+    @when("click", "#replay-button")
+    def replay_game(event):
+        open_rules(event)
+
+
+    @when("change", "#rules-accepted")
+    def update_continue_button(event):
+        continue_button.disabled = not rules_checkbox.checked
+
+
+    @when("click", "#continue-button")
+    def begin_game(event):
+        if not rules_checkbox.checked:
+            return
+        create_game()
+        set_message("Sélectionne un chiffre, puis une case vide.")
+        render_game()
+        show_screen("game")
+
+
+    @when("click", '[data-action="home"]')
+    def return_home(event):
+        show_screen("home")
+
+
+    @when("click", "#hint-button")
+    def hint_click(event):
+        use_hint()
+
+
+    @when("click", "#sound-button")
+    def toggle_sound(event):
+        global sound_enabled
+        sound_enabled = not sound_enabled
+        sound_button.textContent = f"Son : {'On' if sound_enabled else 'Off'}"
+        if sound_enabled:
+            play_sound("activation")
+
+
+    @when("keydown", "body")
+    def select_number_from_keyboard(event):
+        if not screens["game"].hidden and event.key in "123456789":
+            select_number(int(event.key))
+  </script>
+</body>
+</html>
